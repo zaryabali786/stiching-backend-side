@@ -70,6 +70,8 @@ export const withoutRoleMarks = (stored) => (Array.isArray(stored) ? stored : []
 /** { moduleId: Set(actions) } of a restricted admin, or null for a full admin. `admin.<module>` alone (older users) means every action. */
 export const adminActionsOf = (profile) => {
   if (profile?.role !== 'admin') return null;
+  // TEMPORARY: every admin who logs in gets all modules. Remove this line to bring module restrictions back.
+  if (process.env.ADMIN_RESTRICT_MODULES !== 'true') return null;
   const stored = Array.isArray(profile.permissions) ? profile.permissions : [];
   if (!stored.includes(ADMIN_LIMITED)) return null;
   const map = new Map();
