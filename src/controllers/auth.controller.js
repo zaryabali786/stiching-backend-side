@@ -11,6 +11,7 @@ import { catchAsync, BadRequestError, UnauthorizedError, ForbiddenError, ApiResp
 import { identityFromCode, identityFromIdToken, isGoogleEnabled } from '../services/google-auth.service.js';
 import { identityFromAppleToken } from '../services/apple-auth.service.js';
 import { resolveAccess, accessPayload } from '../services/access.service.js';
+import { ALL_PERMISSIONS } from '../config/permissions.js';
 import { invalidateProfile } from '../middlewares/auth.middleware.js';
 import { randomBytes } from 'node:crypto';
 import { notifyAdmins } from '../services/notification.service.js';
@@ -47,14 +48,18 @@ const publicProfile = async (profile, knownAccess = null) => {
 
 /**
  * First Google sign-in from the admin-side login: the person becomes the owner of a new partner of their own.
- * The partner starts with NO modules, so it sees and receives nothing until an admin enables what it may use
+ * The partner starts with all modules for now (see GOOGLE_PARTNER_MODULES); once restricted it sees and receives nothing until an admin enables what it may use
  * (Admin > Partners > Modules). An admin can also promote the person to Admin (Settings > Team & roles).
  */
+// TEMPORARY: a new admin-login partner starts with every partner module (its own data only, never admin powers).
+// Set GOOGLE_PARTNER_ALL_MODULES=false to go back to "no modules until an admin enables them".
+const GOOGLE_PARTNER_MODULES = () => (process.env.GOOGLE_PARTNER_ALL_MODULES === 'false' ? [] : [...ALL_PERMISSIONS]);
+
 const makeGooglePartner = async (profile, who) => {
   const base = (who.name || who.email.split('@')[0]).trim().slice(0, 80) || 'New partner';
   let partner = null;
   for (const name of [base, `${base} (${randomBytes(2).toString('hex')})`, `${base} (${randomBytes(3).toString('hex')})`]) {
-    const { data, error } = await supabaseAdmin.from('partners').insert({ name, permissions: [], status: 'active', created_by: profile.id }).select('*').single();
+    const { data, error } = await supabaseAdmin.from('partners').insert({ name, permissions: GOOGLE_PARTNER_MODULES(), status: 'active', created_by: profile.id }).select('*').single();
     if (!error) { partner = data; break; }
     if (error.code !== '23505') throw error; // 23505 = that name is taken: try the next one
   }
@@ -70,7 +75,7 @@ const makeGooglePartner = async (profile, who) => {
     throw error;
   }
   invalidateProfile(profile.id);
-  await notifyAdmins({ type: 'alert', title: `New partner signed up: ${partner.name}`, body: `${who.email} signed in with ${who.provider || 'Google'} and was created as a partner with no modules. Enable what they may use, or make them an admin.`, link: '/admin/partners' });
+  await notifyAdmins({ type: 'alert', title: `New partner signed up: ${partner.name}`, body: `${who.email} signed in with ${who.provider || 'Google'} and was created as a partner with all modules. Restrict it in Admin > Partners if needed, or make them an admin.`, link: '/admin/partners' });
   return data;
 };
 
