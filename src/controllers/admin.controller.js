@@ -14,6 +14,7 @@ import { signNoteAudio } from '../services/voice-note.service.js';
 import { logUnitEvent } from '../services/order.service.js';
 import { unreadConversationCount } from '../services/chat.service.js';
 import { activePartnerOf, inActivePartner } from '../services/access.service.js';
+import { newOrderStats } from '../services/new-orders.service.js';
 import { routedUnitIds, adjustUnitCounts } from '../services/return-order.service.js';
 import { loadShipTo, saveShipTo, shipToView } from '../services/ship-to.service.js';
 import { syncAtelierEverywhere } from '../services/shopify.service.js';
@@ -523,14 +524,16 @@ export const getAdminReports = catchAsync(async (req, res) => {
  */
 export const getAdminBadges = catchAsync(async (req, res) => {
   const head = (table) => inActivePartner(req.access, supabaseAdmin.from(table).select('id', { count: 'exact', head: true }));
-  const [invoices, needsLabel, transfers, issues, messages] = await Promise.all([
+  const [invoices, needsLabel, transfers, issues, messages, fresh] = await Promise.all([
     head('orders').eq('status', 'packed'),
     inActivePartner(req.access, supabaseAdmin.from('shipments').select('id, order:orders!shipments_order_id_fkey!inner(partner_id)', { count: 'exact', head: true }).eq('shipped_from', 'admin_warehouse').in('status', ['needs_label', 'labelled']), 'order.partner_id'),
     head('transfers').eq('status', 'in_transit'),
     head('orders').eq('has_issue', true).not('status', 'in', '(cancelled,delivered)'),
     unreadConversationCount(activePartnerOf(req.access)),
+    newOrderStats((query) => inActivePartner(req.access, query), req.query.orders_since),
   ]);
   return ApiResponse.success(res, {
+    ...fresh,
     messages,
     invoices: invoices.count || 0,
     warehouse: (needsLabel.count || 0) + (transfers.count || 0),

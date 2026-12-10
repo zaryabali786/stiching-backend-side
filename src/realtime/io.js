@@ -27,4 +27,6 @@ export const rooms = {
   partner: (partnerId) => `partner:${partnerId}`,
   // the people of one partner who watch production (boards, scans): they hear about every article's step
   production: (partnerId) => `production:${partnerId}`,
+  // the people of one partner who see its order list: they hear about every new order
+  partnerOrders: (partnerId) => `partner-orders:${partnerId}`,
 };

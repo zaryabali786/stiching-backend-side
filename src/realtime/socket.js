@@ -68,6 +68,7 @@ export const initSocket = (httpServer) => {
     // chat service only to those who may read that chat right now (so a permission change needs no reconnect).
     const access = await resolveAccess(profile);
     if (access.isAdmin) socket.join(rooms.admins);
+    if (access.partnerId && access.permissions.has('overview.view')) socket.join(rooms.partnerOrders(access.partnerId));
     // a partner's production / quality / receiving people follow their own partner's articles in real time
     if (access.partnerId && ['production.view', 'quality.view', 'receiving.view', 'warehouse.view'].some((p) => access.permissions.has(p))) {
       socket.join(rooms.production(access.partnerId));

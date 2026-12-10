@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../config/supabase.js';
+import { announceOrderCreated } from './new-orders.service.js';
 import { ilikeAny } from '../utils/pagination.js';
 import { config } from '../config/env.js';
 import { ConflictError, NotFoundError } from '../utils/error.helper.js';
@@ -253,6 +254,7 @@ const createDraft = async ({ store, payload, lines, profile, ref, email }) => {
   }
   await saveShopifyPayment(order.id, payload);
   await addEvent(order.id, 'draft', `Order ${insert.brand_order_number} from ${insert.brand} (Shopify) with customised stitching`, null);
+  announceOrderCreated(order);
   return order;
 };
 

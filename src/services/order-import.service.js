@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { announceOrderCreated } from './new-orders.service.js';
 import { supabaseAdmin } from '../config/supabase.js';
 import { config } from '../config/env.js';
 import { unwrap } from '../utils/db.js';
@@ -513,6 +514,7 @@ export const createDraftOrder = async (userId, importId, extracted, { receivedAt
     }
 
     await supabaseAdmin.from('order_imports').update({ order_id: order.id, updated_at: new Date().toISOString() }).eq('id', importId);
+    announceOrderCreated(order);
     return { order, dropped };
   } catch (err) {
     // give the draft back so the customer can still create the order by hand from the email

@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../config/supabase.js';
+import { announceOrderCreated } from '../services/new-orders.service.js';
 import { config } from '../config/env.js';
 import { isStripeEnabled } from '../services/stripe.service.js';
 import { catchAsync, ApiResponse, BadRequestError, ConflictError, NotFoundError, ForbiddenError } from '../utils/error.helper.js';
@@ -497,6 +498,7 @@ export const createClientOrder = catchAsync(async (req, res) => {
   }
 
   await addEvent(order.id, 'submitted', `Order created with ${units.length} article(s) from ${order.brand}`, req.userId);
+  announceOrderCreated(order);
   await announceNewOrder(order, units.length, req.userId);
   if (body.import_id) await linkImportToOrder(req.userId, order.id, body.import_id); // order made from an email / invoice / links draft
 
