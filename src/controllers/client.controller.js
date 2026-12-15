@@ -5,6 +5,7 @@ import { isStripeEnabled } from '../services/stripe.service.js';
 import { catchAsync, ApiResponse, BadRequestError, ConflictError, NotFoundError, ForbiddenError } from '../utils/error.helper.js';
 import { parseListQuery, sendPage, ilikeAny } from '../utils/pagination.js';
 import { unwrap, unwrapOne, round2 } from '../utils/db.js';
+import { cleanDeliveryPhone } from '../utils/phone.js';
 import { STATUS_GROUPS, STATUS_LABELS, setOrderStatus, addEvent, notifyPartnerAboutOrder, syncOrderFromCards, logUnitEvent, buildUnitTimeline } from '../services/order.service.js';
 import { notifyStaff, notifyAdmins, notifyPartner, notifyUser } from '../services/notification.service.js';
 import { notifyArticleTeam } from '../services/article-notify.service.js';
@@ -455,7 +456,8 @@ export const createClientOrder = catchAsync(async (req, res) => {
         destination_country: (body.destination_country || p.country || '').trim() || (refs.international_shipping === false ? 'Pakistan' : null),
         destination_city: (body.destination_city || p.city || '').trim() || null,
         destination_address: (body.destination_address || p.address || '').trim() || null,
-        destination_phone: (body.destination_phone || p.phone || '').trim().slice(0, 40) || null,
+        // a phone typed for this order must be a real number for its country; the profile phone is used as it is
+        destination_phone: body.destination_phone?.trim() ? cleanDeliveryPhone(body.destination_phone, (m) => new BadRequestError(m)) : (p.phone || '').trim().slice(0, 40) || null,
   };
   // the express prices are saved with database update 0039: until it is applied the order is made without them
   const insertOrder = async (row) => supabaseAdmin.from('orders').insert(row).select('*').single();
@@ -594,7 +596,8 @@ export const updateClientOrder = catchAsync(async (req, res) => {
   // an order made before priority stitching had a price: saving it now fixes the price it is charged (so the form, invoice and payment agree)
   if ((patch.express_stitching ?? order.express_stitching) && order.express_stitching_price == null && patch.express_stitching_price === undefined) patch.express_stitching_price = (await loadExpressStitching()).price_pkr;
   for (const key of ['destination_country', 'destination_city', 'destination_address', 'destination_phone']) {
-    if (body[key] !== undefined) patch[key] = String(body[key] || '').trim() || null;
+    if (body[key] === undefined) continue;
+    patch[key] = key === 'destination_phone' ? cleanDeliveryPhone(body[key], (m) => new BadRequestError(m)) : String(body[key] || '').trim() || null;
   }
   if (Object.keys(patch).length) {
     let saved = await supabaseAdmin.from('orders').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', order.id);

@@ -34,6 +34,7 @@
     "firebase-admin": "^14.5.0",
     "ioredis": "^6.0.0",
     "jose": "^6.2.12",
+    "libphonenumber-js": "^1.13.18",
     "morgan": "^1.12.1",
     "nodemailer": "^10.1.7",
     "pg": "^8.23.1",
