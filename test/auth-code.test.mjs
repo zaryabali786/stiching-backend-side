@@ -15,6 +15,8 @@ let ipCounter = 0;
 
 before(async () => {
   process.env.LOGIN_CODE_SECRET = 'test-login-secret';
+  // the sign-in attempt counters use Redis when it is there; the test must not open a connection that keeps it running
+  mock.module('../src/config/redis.js', { namedExports: { isCacheAvailable: () => false, redisClient: null } });
   mock.module('../src/config/supabase.js', { namedExports: { supabaseAdmin: dbProxy, supabase: dbProxy } });
   mock.module('../src/services/transactional-email.service.js', {
     namedExports: {

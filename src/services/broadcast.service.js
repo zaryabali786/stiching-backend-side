@@ -7,6 +7,7 @@ import { pushToUserDetailed } from './push.service.js';
 import { pageMeta } from '../utils/pagination.js';
 import { STAFF_TYPES } from './unit-flow.service.js';
 import { cleanDestination, linkFor, pageOptions, productPicture } from './notification-destination.service.js';
+import { safeSearchText } from '../utils/search-text.js';
 
 /**
  * Notification Center: one "broadcast" is one message that an admin (to clients, staff or partners) or a partner (to its own
@@ -667,7 +668,7 @@ export const searchRecipients = async (actor, query) => {
   if (category === 'staff' && STAFF_TYPES.includes(type)) {
     q = q.in('staff_type', expandStaffTypes([type], query.include_subordinates === 'true'));
   }
-  if (search) q = q.or(`full_name.ilike.%${search}%,email.ilike.%${search}%`);
+  if (safeSearchText(search)) q = q.or(`full_name.ilike.%${safeSearchText(search)}%,email.ilike.%${safeSearchText(search)}%`);
   const { data, count, error } = await q.order('full_name').range(...range);
   if (error) throw error;
   return {

@@ -7,6 +7,37 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const ALLOWED = /^(image\/(png|jpe?g|webp|gif|heic)|video\/(mp4|quicktime|webm))$/;
 
 /**
+ * What a file really is, from its first bytes (the type a browser or app declares is only a claim). Returns a MIME type or null.
+ * Used so a script or web page cannot be stored in a public bucket under an image name.
+ */
+export const sniffMime = (buf) => {
+  if (!buf || buf.length < 12) return null;
+  const hex = (from, to) => buf.subarray(from, to).toString('hex');
+  const ascii = (from, to) => buf.subarray(from, to).toString('latin1');
+  if (hex(0, 8) === '89504e470d0a1a0a') return 'image/png';
+  if (hex(0, 3) === 'ffd8ff') return 'image/jpeg';
+  if (ascii(0, 4) === 'GIF8') return 'image/gif';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  if (ascii(0, 5) === '%PDF-') return 'application/pdf';
+  if (hex(0, 4) === '1a45dfa3') return 'video/webm';
+  if (ascii(4, 8) === 'ftyp') {
+    const brand = ascii(8, 12);
+    if (/^(heic|heix|hevc|hevx|mif1|msf1|heim|heis)$/.test(brand)) return 'image/heic';
+    if (brand === 'qt  ') return 'video/quicktime';
+    return 'video/mp4';
+  }
+  return null;
+};
+
+/** The declared type must be what the bytes really are (a .jpg is a JPEG, not HTML). */
+const assertBytesMatch = (mime, buffer) => {
+  const real = sniffMime(buffer);
+  const want = String(mime).toLowerCase().replace('image/jpg', 'image/jpeg');
+  const sameFamily = real && (real === want || (real.startsWith('video/') && want.startsWith('video/') && real !== 'video/webm' && want !== 'video/webm'));
+  if (!sameFamily) throw new BadRequestError('This file is not what it claims to be. Upload a real photo, video or PDF.');
+};
+
+/**
  * Upload data-URL encoded files (e.g. "data:image/jpeg;base64,....") to Supabase Storage.
  * @param {string} folder e.g. `issues/<orderId>`
  * @param {{ name?: string, dataUrl: string }[]} files
@@ -22,6 +53,7 @@ export const uploadDataUrls = async (folder, files = []) => {
 
     const buffer = Buffer.from(base64, 'base64');
     if (buffer.length > MAX_BYTES) throw new BadRequestError('Each file must be smaller than 8 MB.');
+    assertBytesMatch(mime, buffer);
 
     const ext = mime.split('/')[1].replace('quicktime', 'mov').replace('jpeg', 'jpg');
     const path = `${folder}/${randomUUID()}.${ext}`;
@@ -51,6 +83,7 @@ export const uploadDocumentBuffer = async (folder, buffer, mime, name = 'documen
   const type = String(mime || '').toLowerCase();
   if (!isDocumentType(type)) throw new BadRequestError('Upload a PDF or a photo/screenshot of the invoice.');
   if (buffer.length > MAX_BYTES) throw new BadRequestError('The file must be smaller than 8 MB.');
+  assertBytesMatch(type, buffer);
   const path = `${folder}/${randomUUID()}.${DOC_EXT[type] || 'bin'}`;
   const { error } = await supabaseAdmin.storage.from(DOCS_BUCKET).upload(path, buffer, { contentType: type, upsert: false });
   if (error) throw new BadRequestError(`Upload failed: ${error.message}`);
@@ -124,6 +157,7 @@ export const uploadIconImage = async (folder, file) => {
   if (!buffer.length) throw new BadRequestError('The picture is empty.');
   if (buffer.length > ICON_MAX_BYTES) throw new BadRequestError('The picture must be smaller than 2 MB.');
   if (mime === 'image/svg+xml') assertSafeSvg(buffer.toString('utf8'));
+  else assertBytesMatch(mime, buffer);
   const path = `${folder}/${randomUUID()}.${ICON_EXT[mime]}`;
   const { error } = await supabaseAdmin.storage.from(BUCKET).upload(path, buffer, { contentType: mime, upsert: false });
   if (error) throw new BadRequestError(`Upload failed: ${error.message}`);

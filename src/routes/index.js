@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import express, { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import adminRoutes from './admin.routes.js';
@@ -6,6 +7,7 @@ import clientRoutes from './client.routes.js';
 import notificationRoutes from './notification.routes.js';
 import { authenticate, requireRole } from '../middlewares/auth.middleware.js';
 import { adminModuleGate, partnerPortalGateForAdmins } from '../middlewares/admin-modules.middleware.js';
+import { uploadPathLimiter, userLimiter } from '../middlewares/rate-limit.middleware.js';
 import { getReviewByToken, postReviewByToken } from '../controllers/review.controller.js';
 import { getPublicConfig } from '../controllers/auth.controller.js';
 import { getRedisStatus } from '../config/redis.js';
@@ -17,13 +19,17 @@ import { APP_ASSETS_DIR, getAppState, listAppOrders, markSetupStep, requireShopi
 
 const apiRouter = Router();
 
+// Open to anyone (the deploy script and uptime monitors call it): it says only that the server is up. The details (cache, push) are for
+// the server's owner: ask with the INBOUND/COURIER-style secret header, or read the server logs.
 apiRouter.get('/health', (req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString(),
-    services: { redis: getRedisStatus(), push: { enabled: pushEnabled() } },
-  });
+  const body = { status: 'ok', timestamp: new Date().toISOString() };
+  const given = req.get('x-health-secret');
+  const secret = process.env.HEALTH_SECRET || '';
+  if (secret && given && given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
+    body.uptime = process.uptime();
+    body.services = { redis: getRedisStatus(), push: { enabled: pushEnabled() } };
+  }
+  res.status(200).json(body);
 });
 
 apiRouter.get('/config', getPublicConfig);
@@ -52,13 +58,13 @@ apiRouter.put('/shopify/embedded/setup/:step/done', requireShopifySession, markS
 apiRouter.get('/shopify/embedded/orders', requireShopifySession, listAppOrders);
 
 apiRouter.use('/auth', authRoutes);
-apiRouter.use('/notifications', authenticate, notificationRoutes);
+apiRouter.use('/notifications', authenticate, userLimiter, notificationRoutes);
 // Pending staff sign-ups keep role 'customer' until approved, but must not use the customer app
 const notPendingStaff = (req, res, next) =>
   req.profile?.requested_role
     ? res.status(403).json({ success: false, statusCode: 403, message: 'This is a staff account awaiting approval. Use the admin / partner portal.' })
     : next();
-apiRouter.use('/client', authenticate, requireRole('customer'), notPendingStaff, clientRoutes);
+apiRouter.use('/client', authenticate, userLimiter, uploadPathLimiter, requireRole('customer'), notPendingStaff, clientRoutes);
 // Staff areas: the partner (or the admin) must be active and a temporary password must have been replaced
 const staffGate = (req, res, next) => {
   if (req.profile?.must_change_password) {
@@ -69,7 +75,7 @@ const staffGate = (req, res, next) => {
   }
   next();
 };
-apiRouter.use('/partner', authenticate, requireRole('partner_staff', 'admin'), staffGate, partnerPortalGateForAdmins, partnerRoutes);
-apiRouter.use('/admin', authenticate, requireRole('admin'), staffGate, adminModuleGate, adminRoutes);
+apiRouter.use('/partner', authenticate, userLimiter, uploadPathLimiter, requireRole('partner_staff', 'admin'), staffGate, partnerPortalGateForAdmins, partnerRoutes);
+apiRouter.use('/admin', authenticate, userLimiter, uploadPathLimiter, requireRole('admin'), staffGate, adminModuleGate, adminRoutes);
 
 export default apiRouter;

@@ -32,8 +32,17 @@ const isPrivateIp = (ip) => {
       (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
   }
   const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateIp(v6.slice(7));
-  return v6 === '::1' || v6 === '::' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80');
+  // IPv4 hidden inside IPv6: ::ffff:1.2.3.4, ::ffff:7f00:1 (hex form), 64:ff9b::/96 (NAT64)
+  const mapped = /^(?:::ffff:|64:ff9b::)(.+)$/.exec(v6);
+  if (mapped) {
+    const rest = mapped[1];
+    if (rest.includes('.')) return isPrivateIp(rest);
+    const [hi, lo] = rest.split(':').map((h) => parseInt(h || '0', 16));
+    if (Number.isFinite(hi) && Number.isFinite(lo)) return isPrivateIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    return true;
+  }
+  // loopback, unspecified, unique-local (fc00::/7), link-local (fe80::/10), site-local (fec0::/10), multicast (ff00::/8), documentation
+  return v6 === '::1' || v6 === '::' || /^f[cd]/.test(v6) || /^fe[89abcdef]/.test(v6) || v6.startsWith('ff') || v6.startsWith('2001:db8') || v6.startsWith('100::');
 };
 
 const assertPublicUrl = async (raw) => {

@@ -3,6 +3,7 @@ import { config } from '../config/env.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/error.helper.js';
 import { shopifyGraphql } from './shopify.service.js';
 import { createShopPaymentIntent, isStripeEnabled, cancelPaymentIntent, retrievePaymentIntent, toMinorUnits } from './stripe.service.js';
+import { safeSearchText } from '../utils/search-text.js';
 
 /**
  * The customer side of the Shop: browsing the synchronized catalog, the cart, and checkout (which re-checks every price and stock level live
@@ -69,7 +70,7 @@ export const listProducts = async ({ search, brand, category, collection, sort, 
     .order(col, { ascending: asc, nullsFirst: false })
     .order('id')
     .range(from, to);
-  if (search) q = q.or(`title.ilike.%${search.replace(/[%,]/g, ' ')}%,vendor.ilike.%${search.replace(/[%,]/g, ' ')}%`);
+  if (safeSearchText(search)) q = q.or(`title.ilike.%${safeSearchText(search)}%,vendor.ilike.%${safeSearchText(search)}%`);
   if (category) q = q.eq('category', category);
   if (collection) q = q.contains('collections', [collection]);
   if (Number.isFinite(min)) q = q.gte('price_min', min);

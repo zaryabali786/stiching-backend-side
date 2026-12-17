@@ -24,7 +24,13 @@ export const COD_LOCK_MESSAGE = 'This is a cash on delivery order. Pay the total
 export const COD_CHOOSE_MESSAGE = 'Choose COD or Non-COD for this order first.';
 export const COD_MIGRATION_MESSAGE = 'Cash on delivery needs the database update 0041 (npm run migrate).';
 
+/** An amount that exists (read from the email, or confirmed by staff). */
 const AMOUNT_OK = ['extracted', 'verified', 'corrected'];
+/**
+ * An amount the customer may PAY: only one a person on our team confirmed (or Shopify reported). A total read from a forwarded email is
+ * only a suggestion: the email is written by the customer, so a changed email must never set the price they pay.
+ */
+const PAYABLE = ['verified', 'corrected'];
 
 /** Rows that are not PAID yet (a NULL status counts as not paid; plain "<> 'PAID'" would skip NULLs). */
 const notPaid = (query) => query.or('cod_payment_status.is.null,cod_payment_status.neq.PAID');
@@ -72,7 +78,7 @@ export const assertCodEditable = (order) => {
 export const codView = (order) => {
   const type = order.payment_type ?? null;
   const status = type === 'COD' ? order.cod_payment_status || 'UNPAID' : order.cod_payment_status ?? null;
-  const amountOk = AMOUNT_OK.includes(order.cod_amount_status) && Number(order.cod_amount) > 0 && !!order.cod_currency;
+  const amountOk = PAYABLE.includes(order.cod_amount_status) && Number(order.cod_amount) > 0 && !!order.cod_currency;
   const needsVerification = type === 'COD' && !amountOk && status !== 'PAID';
   const locked = isCodLocked(order);
   // one readable payment state for the apps, kept apart from the order's workflow status
@@ -296,7 +302,7 @@ export const setPaymentType = async ({ order, type, actor }) => {
 
   if (type === 'COD') {
     // keep an amount staff already confirmed; otherwise read it from the original email now
-    const confirmed = AMOUNT_OK.includes(order.cod_amount_status) && Number(order.cod_amount) > 0 && order.cod_currency;
+    const confirmed = PAYABLE.includes(order.cod_amount_status) && Number(order.cod_amount) > 0 && order.cod_currency;
     if (!confirmed && order.external_source === 'shopify' && Number(order.shopify_outstanding) > 0 && order.brand_order_currency) {
       // the amount Shopify says is still owed (not the whole order when part of it was paid)
       Object.assign(patch, { cod_amount: Number(order.shopify_outstanding), cod_currency: normaliseCurrency(order.brand_order_currency), cod_amount_status: 'verified', cod_amount_source: 'shopify', cod_amount_note: 'The amount Shopify reports as outstanding.' });

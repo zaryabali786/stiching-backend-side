@@ -52,7 +52,7 @@ BEGIN
     NEW.id,
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
-    COALESCE(NEW.raw_user_meta_data->>'role', 'customer'),
+    'customer' /* never taken from sign-up data */,
     COALESCE(NEW.raw_user_meta_data->>'phone', ''),
     COALESCE(NEW.raw_user_meta_data->>'country', ''),
     COALESCE(NEW.raw_user_meta_data->>'city', ''),

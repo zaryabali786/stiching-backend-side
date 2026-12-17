@@ -3,6 +3,7 @@ import { verifyToken, loadProfile } from '../middlewares/auth.middleware.js';
 import { assertConversationAccess, createMessage, markConversationRead, senderRole } from '../services/chat.service.js';
 import { resolveAccess } from '../services/access.service.js';
 import { setIO, rooms } from './io.js';
+import { socketCors } from '../middlewares/security.middleware.js';
 
 /**
  * Real-time layer for order conversations.
@@ -34,7 +35,7 @@ const handler = (fn) => async (payload, ack) => {
 
 export const initSocket = (httpServer) => {
   const io = new Server(httpServer, {
-    cors: { origin: '*', methods: ['GET', 'POST'] },
+    cors: socketCors,
     // text + small metadata only: voice clips are uploaded over HTTP and shared by reference
     maxHttpBufferSize: 100_000,
     pingInterval: 25_000,

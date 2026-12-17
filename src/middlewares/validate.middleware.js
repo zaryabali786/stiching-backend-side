@@ -1,3 +1,4 @@
+import { passwordProblem } from '../utils/password.js';
 import { BadRequestError } from '../utils/error.helper.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -7,7 +8,8 @@ export const validateRegister = (req, res, next) => {
   const errors = [];
 
   if (!email || !EMAIL_REGEX.test(String(email).trim())) errors.push('A valid email address is required.');
-  if (!password || typeof password !== 'string' || password.length < 8) errors.push('Password must be at least 8 characters long.');
+  const weak = passwordProblem(password, { email });
+  if (weak) errors.push(weak);
   if (!fullName || typeof fullName !== 'string' || fullName.trim().length < 2) errors.push('Full name is required.');
   if (!['customer', 'staff'].includes(portal)) errors.push("portal must be 'customer' or 'staff'.");
 

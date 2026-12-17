@@ -190,7 +190,8 @@ test('choosing COD saves the type, the total read from the email, the currency a
   assert.equal(order().cod_amount_status, 'extracted');
   assert.equal(order().cod_payment_status, 'UNPAID');
   assert.equal(order().cod_email_ref, 'em1', 'the email the amount came from is kept');
-  assert.equal(cod.codView(saved).can_pay, true);
+  assert.equal(cod.codView(saved).can_pay, false, 'a total read from an email is only a suggestion until our team confirms it');
+  assert.equal(cod.codView(saved).needs_verification, true);
   assert.equal(cod.codView(saved).locked, true);
   const again = await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
   assert.equal(again.changed, false, 'choosing twice does nothing');
@@ -222,6 +223,7 @@ test('a customer cannot pick Non-COD when the email says cash on delivery, canno
   db.table('orders')[0].brand_payment_method = 'Cash on Delivery';
   await assert.rejects(() => cod.setPaymentType({ order: order(), type: 'NON_COD', actor: customer }), /says cash on delivery/);
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   await assert.rejects(() => cod.setPaymentType({ order: order(), type: 'NON_COD', actor: customer }), /Only our team/);
   const moved = await cod.setPaymentType({ order: order(), type: 'NON_COD', actor: { ...staff, admin: true } });
   assert.equal(moved.changed, true, 'authorised staff can move an order away from COD');
@@ -254,6 +256,7 @@ test('an email that only mentions COD no longer locks editing by itself; a draft
 
 test('staff must give a reason; every change is audited; a correction retires the old payment page', async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   await assert.rejects(() => cod.verifyCodAmount({ order: order(), amount: 4300, currency: 'PKR', reason: '', actor: staff }), /reason/);
   await assert.rejects(() => cod.verifyCodAmount({ order: order(), amount: 0, currency: 'PKR', reason: 'typo', actor: staff }), /above zero/);
   await assert.rejects(() => cod.verifyCodAmount({ order: order(), amount: 10, currency: 'rupee', reason: 'typo', actor: staff }), /3-letter/);
@@ -285,6 +288,7 @@ test('staff enter the total when the email gave none; then payment becomes possi
 
 test('a paid order\'s amount can no longer be changed', async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   db.table('orders')[0].cod_payment_status = 'PAID';
   await assert.rejects(() => cod.verifyCodAmount({ order: order(), amount: 1, currency: 'PKR', reason: 'late change', actor: staff }), /already paid/);
 });
@@ -293,6 +297,7 @@ test('a paid order\'s amount can no longer be changed', async () => {
 
 test('Pay Now creates one Checkout Session for the verified amount; clicking again reuses it', async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   const first = await cod.createCodCheckout({ order: order(), customer: { email: 'a@b.c' } });
   assert.equal(first.reused, false);
   assert.match(first.url, /^https:\/\/checkout\.stripe\.test\//);
@@ -311,6 +316,7 @@ test('Pay Now creates one Checkout Session for the verified amount; clicking aga
 
 test('an expired page is replaced by a new session; a paid order cannot be paid again', async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   const first = await cod.createCodCheckout({ order: order(), customer: {} });
   stripeState.sessions[first.sessionId].status = 'expired';
   const next = await cod.createCodCheckout({ order: order(), customer: {} });
@@ -324,6 +330,7 @@ test('an expired page is replaced by a new session; a paid order cannot be paid 
 test('Pay Now needs Stripe, COD and a verified amount', async () => {
   await assert.rejects(() => cod.createCodCheckout({ order: order(), customer: {} }), /not a cash on delivery/);
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   stripeState.enabled = false;
   await assert.rejects(() => cod.createCodCheckout({ order: order(), customer: {} }), /not available/);
 });
@@ -332,6 +339,7 @@ test('Pay Now needs Stripe, COD and a verified amount', async () => {
 
 const payFor = async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   const link = await cod.createCodCheckout({ order: order(), customer: {} });
   return stripeState.sessions[link.sessionId];
 };
@@ -485,6 +493,7 @@ test('list rows get the COD state (type, paid or not, total) so receiving staff 
 
 const intentFor = async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   const start = await cod.startCodPayment({ order: order(), customer: { email: 'a@b.c' } });
   return { start, intent: stripeState.intents[start.paymentIntentId] };
 };
@@ -525,6 +534,7 @@ test('an intent for an old amount is cancelled and replaced when the total chang
 test('Pay Now in the app needs Stripe, COD, a verified amount, and an order that is not paid', async () => {
   await assert.rejects(() => cod.startCodPayment({ order: order(), customer: {} }), /not a cash on delivery/);
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   stripeState.enabled = false;
   await assert.rejects(() => cod.startCodPayment({ order: order(), customer: {} }), /not available/);
   stripeState.enabled = true;
@@ -635,6 +645,7 @@ test('a COD order cannot be received until its payment is confirmed; Non-COD and
   assert.equal(blocked(order()), false, 'Non-COD: normal receiving');
   db.table('orders')[0].payment_type = null;
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   assert.equal(blocked(order()), true, 'COD unpaid');
   db.table('orders')[0].cod_payment_status = 'PENDING';
   assert.equal(blocked(order()), true, 'payment started but not confirmed');
@@ -648,6 +659,7 @@ test('a COD order cannot be received until its payment is confirmed; Non-COD and
 
 test('the receiving check also works from just the order id (what the receiving API uses)', async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   await assert.rejects(() => cod.assertReceivableById('o1'), /Payment is required before receiving/);
   await cod.assertReceivableById('someone-elses-order'); // an unknown id is left to the caller's own not-found handling
   db.table('orders')[0].cod_payment_status = 'PAID';
@@ -656,6 +668,7 @@ test('the receiving check also works from just the order id (what the receiving 
 
 test('partner staff cannot turn an unpaid COD order into Non-COD to get around the payment; an admin can', async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   await assert.rejects(() => cod.setPaymentType({ order: order(), type: 'NON_COD', actor: staff }), /Only an admin/);
   assert.equal(order().payment_type, 'COD');
   assert.throws(() => cod.assertReceivable(order()), /Payment is required/);
@@ -669,12 +682,14 @@ test('staff marking an order COD tells the customer, with the same amount the cu
   const note = notices.find((n) => n.kind === 'user');
   assert.ok(note, 'the customer is notified');
   assert.match(JSON.stringify(note.args), /Payment required/);
+  db.table('orders')[0].cod_amount_status = 'verified'; // staff confirm the total before it can be paid
   const start = await cod.startCodPayment({ order: order(), customer: {} });
   assert.equal(start.amount, done.order.cod_amount, 'the client sees exactly the amount staff saw');
 });
 
 test('the customer choosing COD themselves is not notified about their own action', async () => {
   await cod.setPaymentType({ order: order(), type: 'COD', actor: customer });
+  db.table('orders')[0].cod_amount_status = 'verified'; // only a confirmed total can be paid
   assert.equal(notices.filter((n) => n.kind === 'user').length, 0);
 });
 

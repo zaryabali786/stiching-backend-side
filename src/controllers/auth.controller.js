@@ -19,6 +19,8 @@ import { addressForToken, getForwardAddress, tokenForCode } from '../services/or
 import { deleteCustomerAccount, previewDeletion } from '../services/account-deletion.service.js';
 import { issueLoginCode, normaliseEmail, redeemLoginCode } from '../services/login-code.service.js';
 import { renderEmail, sendTransactionalEmail } from '../services/transactional-email.service.js';
+import { assertSignInAllowed, recordSignInFailure, recordSignInSuccess, allowEmailSend } from '../middlewares/rate-limit.middleware.js';
+import { assertPasswordOk } from '../utils/password.js';
 
 const toTokens = (session) => ({
   tokenType: 'Bearer',
@@ -134,7 +136,18 @@ export const register = catchAsync(async (req, res) => {
  */
 export const login = catchAsync(async (req, res) => {
   const { email, password } = req.body;
-  const { user, session } = await UserModel.authenticate({ email: email.trim().toLowerCase(), password });
+  const mail = email.trim().toLowerCase();
+  // too many wrong passwords for this email: wait before trying again (the counts are kept per address and per email)
+  await assertSignInAllowed(mail, req.ip);
+  let signedIn;
+  try {
+    signedIn = await UserModel.authenticate({ email: mail, password });
+  } catch (err) {
+    await recordSignInFailure(mail, req.ip);
+    throw err;
+  }
+  await recordSignInSuccess(mail, req.ip);
+  const { user, session } = signedIn;
   if (!session) throw new BadRequestError('Please verify your email before logging in.');
 
   const profile = await UserModel.getProfile(user.id);
@@ -240,6 +253,8 @@ export const forgotPassword = catchAsync(async (req, res) => {
   const base = String(req.body.portal === 'staff' ? config.urls.adminApp : config.urls.clientApp).replace(/\/$/, '');
   // Always answer the same way so the endpoint can't be used to discover accounts
   const done = () => ApiResponse.success(res, null, 'If an account exists for this email, a reset link has been sent.');
+  // one inbox cannot be flooded with reset emails: past 3 an hour nothing more is sent (the answer stays the same)
+  if (!(await allowEmailSend('reset', email, 3))) return done();
   try {
     const { data, error } = await supabaseAdmin.auth.admin.generateLink({ type: 'recovery', email });
     const token = data?.properties?.hashed_token;
@@ -267,7 +282,7 @@ export const resetPassword = catchAsync(async (req, res) => {
   const token = String(req.body?.token || '').trim();
   const password = String(req.body?.password || '');
   if (!token) throw new BadRequestError('This reset link is not valid. Ask for a new one.');
-  if (password.length < 8) throw new BadRequestError('Password must be at least 8 characters long.');
+  assertPasswordOk(password);
   const { data, error } = await supabase.auth.verifyOtp({ token_hash: token, type: 'recovery' });
   const user = data?.user;
   if (error || !user) throw new BadRequestError('This reset link has expired or was already used. Ask for a new one.');
@@ -285,10 +300,13 @@ export const resetPassword = catchAsync(async (req, res) => {
  */
 export const changePassword = catchAsync(async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!newPassword || newPassword.length < 8) throw new BadRequestError('New password must be at least 8 characters.');
+  assertPasswordOk(newPassword, { email: req.userEmail });
+  // the current password is checked like a sign-in: guessing it is slowed down the same way
+  await assertSignInAllowed(req.userEmail, req.ip);
   try {
     await UserModel.authenticate({ email: req.userEmail, password: currentPassword || '' });
   } catch {
+    await recordSignInFailure(req.userEmail, req.ip);
     throw new BadRequestError('Current password is incorrect.');
   }
   if (newPassword === currentPassword) throw new BadRequestError('Choose a password different from the current one.');

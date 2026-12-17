@@ -2,6 +2,7 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { unwrap } from '../utils/db.js';
 import { shapeImport } from './order-import.service.js';
 import { withSignedUrl } from './storage.service.js';
+import { safeSearchText } from '../utils/search-text.js';
 
 /** The customer's Inbox: every email that arrived at their personal shopping address. */
 
@@ -44,7 +45,7 @@ export const listInbox = async (userId, { from, to, unreadOnly = false, sent = f
         let r = q.select(fields, opts).eq('customer_id', userId).order('received_at', { ascending: false }).range(from, to);
         r = r.eq('direction', sent ? 'out' : 'in');
         if (unreadOnly) r = r.eq('is_read', false);
-        if (search) r = r.or(`subject.ilike.%${search}%,email_from.ilike.%${search}%`);
+        if (safeSearchText(search)) r = r.or(`subject.ilike.%${safeSearchText(search)}%,email_from.ilike.%${safeSearchText(search)}%`);
         return r;
       },
     };

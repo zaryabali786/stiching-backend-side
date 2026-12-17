@@ -46,13 +46,12 @@ BEGIN
     NEW.id,
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
-    COALESCE(NEW.raw_user_meta_data->>'role', 'customer'),
+    'customer' /* never taken from sign-up data */,
     COALESCE(NEW.raw_user_meta_data->>'phone', '')
   )
   ON CONFLICT (id) DO UPDATE SET
     email = EXCLUDED.email,
     full_name = EXCLUDED.full_name,
-    role = EXCLUDED.role,
     phone = EXCLUDED.phone,
     updated_at = NOW();
   RETURN NEW;

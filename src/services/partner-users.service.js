@@ -10,6 +10,7 @@ import { loadPartner } from './access.service.js';
 import { resolveRoleIds } from './roles.service.js';
 import { roleIdsOf, withoutRoleMarks } from '../config/admin-modules.js';
 import { notifyUser } from './notification.service.js';
+import { assertPasswordOk } from '../utils/password.js';
 
 /**
  * Logins that belong to a partner: the owner (created by the admin together with the partner) and the partner's
@@ -184,7 +185,7 @@ export const createUser = async (actor, partnerId, body, { owner = false } = {})
   }
 
   const password = body.password ? String(body.password) : temporaryPassword();
-  if (password.length < 8) throw new BadRequestError('The password must be at least 8 characters.');
+  assertPasswordOk(password);
 
   const existing = await supabaseAdmin.from('profiles').select('id').eq('email', email).maybeSingle();
   if (existing.data) throw new ConflictError('An account with this email already exists.');

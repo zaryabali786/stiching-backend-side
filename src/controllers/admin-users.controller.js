@@ -7,6 +7,7 @@ import { ADMIN_MODULES, ADMIN_ACTIONS, ADMIN_ACTION_DETAIL, ADMIN_LIMITED, isAdm
 import { listRoles, createRole, updateRole, deleteRole, resolveRoleIds } from '../services/roles.service.js';
 import { temporaryPassword } from '../services/partner-users.service.js';
 import { notifyUser } from '../services/notification.service.js';
+import { assertPasswordOk } from '../utils/password.js';
 
 /**
  * Admin-side users: logins with role `admin` that may use only the admin modules they were given.
@@ -69,7 +70,7 @@ export const createAdminUser = catchAsync(async (req, res) => {
   const permissions = full ? [] : b.role_ids !== undefined ? (await resolveRoleIds('admin', null, b.role_ids)).stored : toStoredAdminPermissions(cleanModules(b.modules));
   if (!full && b.role_ids !== undefined && !permissions.some((p) => p.startsWith('admin.') && p !== ADMIN_LIMITED)) throw new BadRequestError('Choose at least one role, or give the user full admin access.');
   const password = b.password ? String(b.password) : temporaryPassword();
-  if (password.length < 8) throw new BadRequestError('The password must be at least 8 characters.');
+  assertPasswordOk(password);
 
   if ((await supabaseAdmin.from('profiles').select('id').eq('email', email).maybeSingle()).data) {
     throw new ConflictError('An account with this email already exists.');
@@ -130,7 +131,7 @@ export const setAdminUserAccess = catchAsync(async (req, res) => {
 export const resetAdminUserPassword = catchAsync(async (req, res) => {
   const target = await loadAdminTarget(req);
   const password = req.body?.password ? String(req.body.password) : temporaryPassword();
-  if (password.length < 8) throw new BadRequestError('The password must be at least 8 characters.');
+  assertPasswordOk(password);
   await UserModel.updatePassword(target.id, password);
   await supabaseAdmin.from('profiles').update({ must_change_password: true, updated_at: new Date().toISOString() }).eq('id', target.id);
   invalidateProfile(target.id);

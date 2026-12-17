@@ -27,6 +27,7 @@ import { logUnitEvent } from '../services/order.service.js';
 import { resolveCourier } from '../services/courier.service.js';
 import { scoped, scopeOf, can, partnerForWrite, assertOrderAccess, assertMemberOfPartner } from '../services/access.service.js';
 import { newOrderStats } from '../services/new-orders.service.js';
+import { assertPasswordOk } from '../utils/password.js';
 
 const one = (v) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 
@@ -618,7 +619,7 @@ const changeMemberLogin = async (req, member, input) => {
 
   if (input.password) {
     const password = String(input.password);
-    if (password.length < 8) throw new BadRequestError('The password must be at least 8 characters.');
+    assertPasswordOk(password);
     await UserModel.updatePassword(member.user_id, password);
     // they choose their own at the next sign-in
     unwrap(await supabaseAdmin.from('profiles').update({ must_change_password: true, updated_at: now }).eq('id', member.user_id));

@@ -2,6 +2,7 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/error.helper.js';
 import { round2 } from './shop.service.js';
 import { statusLabel } from './shop-orders.service.js';
+import { safeSearchText } from '../utils/search-text.js';
 
 /** What the customer and the administrator SEE of Shop orders, products, brands and commission. Customers never get commission or Shopify ids. */
 
@@ -195,7 +196,9 @@ export const adminOrders = async ({ search, status, brand, fromDate, toDate, fro
   };
   if (brand) intersect(((await supabaseAdmin.from('shop_brand_orders').select('shop_order_id').eq('store_id', brand)).data || []).map((r) => r.shop_order_id));
   if (search) {
-    const s = search.replace(/[%,]/g, ' ').trim();
+    // only letters, digits and a few safe marks: the text is placed inside a PostgREST filter string, so ( ) , * " \ and . operators must not get through
+    const s = safeSearchText(search);
+    if (!s) return { rows: [], total: 0 };
     const found = new Set();
     for (const r of (await supabaseAdmin.from('shop_orders').select('id').ilike('reference', `%${s}%`)).data || []) found.add(r.id);
     for (const r of (await supabaseAdmin.from('shop_brand_orders').select('shop_order_id').ilike('shopify_order_name', `%${s.replace(/^#/, '')}%`)).data || []) found.add(r.shop_order_id);
