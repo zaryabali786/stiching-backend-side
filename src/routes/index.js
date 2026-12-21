@@ -7,9 +7,10 @@ import clientRoutes from './client.routes.js';
 import notificationRoutes from './notification.routes.js';
 import { authenticate, requireRole } from '../middlewares/auth.middleware.js';
 import { adminModuleGate, partnerPortalGateForAdmins } from '../middlewares/admin-modules.middleware.js';
-import { uploadPathLimiter, userLimiter } from '../middlewares/rate-limit.middleware.js';
+import { geoLimiter, uploadPathLimiter, userLimiter } from '../middlewares/rate-limit.middleware.js';
 import { getReviewByToken, postReviewByToken } from '../controllers/review.controller.js';
 import { getPublicConfig } from '../controllers/auth.controller.js';
+import { getGeo } from '../controllers/geo.controller.js';
 import { getRedisStatus } from '../config/redis.js';
 import { pushEnabled } from '../services/push.service.js';
 import { inboundEmailWebhook } from '../controllers/order-import.controller.js';
@@ -33,6 +34,8 @@ apiRouter.get('/health', (req, res) => {
 });
 
 apiRouter.get('/config', getPublicConfig);
+// Address lists (countries, states, cities): cached here so phones never hit the free third-party API directly
+apiRouter.get('/geo/*path', geoLimiter, getGeo);
 
 // Customer review: the link in the review email (a signed token names the invitation; no sign-in needed)
 apiRouter.get('/reviews/invite/:token', getReviewByToken);

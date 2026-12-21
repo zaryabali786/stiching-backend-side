@@ -33,6 +33,8 @@ export const changePasswordLimiter = limiter({ windowMs: 15 * MINUTE, limit: 10,
 
 /** Per signed-in user (after `authenticate`): a flood from one account cannot slow everybody else down. */
 export const userLimiter = limiter({ windowMs: MINUTE, limit: 600, message: 'You are sending too many requests. Please slow down.', keyGenerator: byUser });
+/** Public address lists: answered from this server's cache, so a generous allowance per address. */
+export const geoLimiter = limiter({ windowMs: MINUTE, limit: 240, message: 'Too many requests. Please try again in a moment.' });
 /** Uploads are heavy: far fewer per minute. */
 export const uploadLimiter = limiter({ windowMs: MINUTE, limit: 40, message: 'You are uploading too fast. Please wait a moment.', keyGenerator: byUser });
 const UPLOAD_PATH = /(voice-upload|parcel-media|\/media$|\/image$|\/icon$|\/attachments?$|\/evidence$)/i;
