@@ -44,7 +44,16 @@ export const createReturnOrder = async ({ order, unit, destination, profile }) =
   if (destination === 'customer') {
     if (unit.return_to !== 'customer') throw new BadRequestError('The customer asked for this return to go to the brand, not to them. Use Send to Admin.');
     if (!String(ship.address || '').trim() || !String(ship.city || '').trim()) throw new BadRequestError('The return address is missing. Ask the customer to confirm it.');
-    if (!/^03\d{9}$/.test(localPhone(ship.phone))) throw new BadRequestError('The customer gave no valid phone number for this return.');
+    // PostEx (Pakistan) needs 03xxxxxxxxx; a return that goes abroad only needs a real phone number (the courier of that country takes it as typed)
+    const country = String(ship.country || order.destination_country || '').trim().toLowerCase();
+    const domestic = !country || country === 'pakistan' || country === 'pk';
+    const digits = String(ship.phone || '').replace(/\D/g, '');
+    const phoneOk = domestic ? /^03\d{9}$/.test(localPhone(ship.phone)) : digits.length >= 7 && digits.length <= 15;
+    if (!phoneOk) {
+      throw new BadRequestError(domestic
+        ? 'The return phone number is not a valid Pakistani mobile number (it must look like 0300 1234567). Ask the customer to correct it.'
+        : 'The return phone number looks incomplete. Ask the customer to correct it.');
+    }
   }
 
   const now = new Date().toISOString();
