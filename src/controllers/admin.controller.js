@@ -144,6 +144,10 @@ const ADMIN_ORDER_DETAIL = `
 export const getAdminOrders = catchAsync(async (req, res) => {
   const q = parseListQuery(req, { defaultLimit: 15, sortable: ['created_at', 'reference', 'customer_name', 'status', 'due_date'] });
   const group = req.query.group || 'all';
+  // created between two days (Pakistan time): both are needed, each a YYYY-MM-DD day; anything else is ignored
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const dated = day.test(String(req.query.from || '')) && day.test(String(req.query.to || '')) && req.query.from <= req.query.to;
+  const inDates = (query) => (dated ? query.gte('created_at', `${req.query.from}T00:00:00+05:00`).lte('created_at', `${req.query.to}T23:59:59.999+05:00`) : query);
 
   const scope = (query) => {
     if (group === 'issues') return query.eq('has_issue', true).not('status', 'in', '(cancelled,delivered,draft)');
@@ -160,6 +164,7 @@ export const getAdminOrders = catchAsync(async (req, res) => {
     .order(q.sort, { ascending: q.ascending, nullsFirst: false })
     .range(q.from, q.to);
   if (req.query.status && ORDER_STATUSES.includes(req.query.status)) query = query.eq('status', req.query.status);
+  query = inDates(query);
   // the partner switcher wins over the filter box: it is the tenant the admin is working in
   const partnerFilter = activePartnerOf(req.access) || req.query.partner_id;
   if (partnerFilter === 'none') query = query.is('partner_id', null); // orders waiting for the admin to choose a partner
@@ -168,7 +173,7 @@ export const getAdminOrders = catchAsync(async (req, res) => {
 
   const groups = ['awaiting_parcel', 'production', 'invoice', 'payment', 'warehouse', 'shipped'];
   const countOrders = (withDrafts = false) => {
-    const base = inActivePartner(req.access, supabaseAdmin.from('orders').select('id', { count: 'exact', head: true }));
+    const base = inDates(inActivePartner(req.access, supabaseAdmin.from('orders').select('id', { count: 'exact', head: true })));
     return withDrafts ? base : base.neq('status', 'draft');
   };
   const [result, ...counts] = await Promise.all([
